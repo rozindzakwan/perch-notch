@@ -119,13 +119,17 @@ fn reverse(_lat: f64, _lon: f64) -> Result<String, String> {
     Err("location is not compiled into this build".into())
 }
 
-/// Find the place on a worker thread and hand the answer to `done`.
-pub fn locate_async(done: impl FnOnce(Result<String, String>) + Send + 'static) {
+/// Find the place on a worker thread and hand the rounded position (when the
+/// OS gave one) and the place name to `done`.
+pub fn locate_async(
+    done: impl FnOnce(Option<(f64, f64)>, Result<String, String>) + Send + 'static,
+) {
     let spawn = std::thread::Builder::new()
         .name("perch-location".into())
         .spawn(move || {
-            let result = locate().map_err(|e| e.to_string()).and_then(|(lat, lon)| {
-                let (lat, lon) = (round_coord(lat), round_coord(lon));
+            let at = locate().map(|(lat, lon)| (round_coord(lat), round_coord(lon)));
+            let position = at.as_ref().ok().copied();
+            let result = at.map_err(|e| e.to_string()).and_then(|(lat, lon)| {
                 let k = key(lat, lon);
                 let cached = LAST.lock().ok().and_then(|l| {
                     l.as_ref()
@@ -141,7 +145,7 @@ pub fn locate_async(done: impl FnOnce(Result<String, String>) + Send + 'static) 
                 }
                 Ok(place)
             });
-            done(result);
+            done(position, result);
         });
     if let Err(e) = spawn {
         log::warn!("location thread: {e}");

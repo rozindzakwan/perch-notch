@@ -63,6 +63,19 @@ fn panels() -> Vec<(&'static str, Tab, Body)> {
                 time: "14:05".into(),
                 date: "Sunday, 15 November".into(),
                 location: Some("Bandung, West Java".into()),
+                prayer: Some(perch_core::view::PrayerView {
+                    next: "Ashar in 1 h 22 min".into(),
+                    day: [
+                        ("Subuh", "04:05"),
+                        ("Dzuhur", "11:40"),
+                        ("Ashar", "15:02"),
+                        ("Maghrib", "17:52"),
+                        ("Isya", "19:06"),
+                    ]
+                    .map(|(n, t)| (n.to_string(), t.to_string()))
+                    .to_vec(),
+                    next_index: Some(2),
+                }),
             }),
         ),
         (

@@ -1474,3 +1474,52 @@ fn mail_has_a_tab_per_account_plus_all() {
     m.action(Action::MailFilter(None), now);
     assert_eq!(senders(&mut m).0.len(), 3);
 }
+
+#[test]
+fn prayer_times_follow_the_position_and_alert_once_each() {
+    let mut cfg = config_all();
+    cfg.features.location = true;
+    cfg.features.prayer = true;
+    // 2026-11-17 15:00 WITA, Denpasar: Ashar is at 15:27.
+    let offset = 8 * 3_600;
+    let midnight = 20_774 * 86_400 - offset as u64;
+    let now = Now {
+        instant: Instant::now(),
+        unix: midnight + 15 * 3_600,
+    };
+    let prayer = |m: &mut Model, at: Now| match m.view(at).body {
+        Body::Today(t) => t.prayer,
+        other => panic!("{other:?}"),
+    };
+    let mut m = Model::new(cfg.clone(), now);
+    m.set_utc_offset(offset as i32);
+    m.tick(now);
+    let p = prayer(&mut m, now).unwrap_or_else(|| panic!("on"));
+    assert!(p.day.is_empty(), "no times before a position: {p:?}");
+
+    m.set_position((-8.65, 115.216));
+    m.tick(now);
+    let p = prayer(&mut m, now).unwrap_or_else(|| panic!("on"));
+    assert_eq!(p.next, "Ashar in 27 min");
+    assert_eq!(p.next_index, Some(2));
+    assert_eq!(p.day[2], ("Ashar".into(), "15:27".into()));
+    assert!(m.next_deadline(now, false).is_some());
+
+    let alerts = |fx: &[Effect]| {
+        fx.iter()
+            .filter(|e| matches!(e, Effect::Notify { summary, .. } if summary == "Waktu Ashar"))
+            .count()
+    };
+    let at = now.plus(Duration::from_secs(27 * 60));
+    assert_eq!(alerts(&m.tick(at)), 1);
+    assert_eq!(
+        alerts(&m.tick(at.plus(Duration::from_secs(5)))),
+        0,
+        "only once"
+    );
+
+    // Prayer without location is not active.
+    cfg.features.location = false;
+    m.apply_config(cfg);
+    assert_eq!(prayer(&mut m, at), None);
+}

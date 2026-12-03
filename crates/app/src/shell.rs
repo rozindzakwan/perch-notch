@@ -68,8 +68,8 @@ pub enum UserEvent {
         /// LRC text, `None` if not found.
         lrc: Option<String>,
     },
-    /// A location lookup finished: the place name, or why not.
-    Location(Result<String, String>),
+    /// A location lookup finished: the position, and the place name or why not.
+    Location(Option<(f64, f64)>, Result<String, String>),
     /// The mail client reported something.
     #[cfg(feature = "mail")]
     Mail(perch_core::mail::MailUpdate),
@@ -680,8 +680,8 @@ impl Shell {
                 Effect::Transport(cmd) => self.transport(cmd),
                 Effect::Locate => {
                     let proxy = self.proxy.clone();
-                    crate::location::locate_async(move |r| {
-                        let _ = proxy.send_event(UserEvent::Location(r));
+                    crate::location::locate_async(move |at, r| {
+                        let _ = proxy.send_event(UserEvent::Location(at, r));
                     });
                 }
                 Effect::FetchLyrics(req) => {
@@ -1589,7 +1589,10 @@ impl ApplicationHandler<UserEvent> for Shell {
                 self.model.flash(msg, Now::real());
                 self.request_redraw();
             }
-            UserEvent::Location(r) => {
+            UserEvent::Location(at, r) => {
+                if let Some(at) = at {
+                    self.model.set_position(at);
+                }
                 let fx = self.model.location_found(r, Now::real());
                 self.run_effects(el, fx);
             }

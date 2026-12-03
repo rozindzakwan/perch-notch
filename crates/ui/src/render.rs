@@ -514,6 +514,55 @@ fn today(ctx: &mut Ctx<'_>, t: &perch_core::view::TodayView, (x, y, w, _h): (f32
         color,
         w - isz - 6.0 * s,
     );
+    if let Some(p) = &t.prayer {
+        prayer(ctx, p, (x, ly + 28.0 * s, w));
+    }
+}
+
+/// The next prayer, then the day's five times as columns.
+fn prayer(ctx: &mut Ctx<'_>, p: &perch_core::view::PrayerView, (x, y, w): (f32, f32, f32)) {
+    let s = ctx.s;
+    let fg = ctx.pal.fg;
+    let muted = ctx.fade(fg, crate::tokens::SECONDARY_ALPHA);
+    let isz = 16.0 * s;
+    ctx.icon(Icon::Clock, x, y + 2.0 * s, isz, muted);
+    ctx.text(
+        &p.next,
+        x + isz + 6.0 * s,
+        y,
+        20.0 * s,
+        text::BODY,
+        fg,
+        w - isz - 6.0 * s,
+    );
+    if p.day.is_empty() {
+        return;
+    }
+    let col = w / p.day.len() as f32;
+    let accent = ctx.pal.accent.from;
+    for (i, (name, time)) in p.day.iter().enumerate() {
+        let cx = x + col * i as f32;
+        let on = p.next_index == Some(i);
+        let (nc, tc) = if on { (accent, accent) } else { (muted, fg) };
+        ctx.text(
+            name,
+            cx,
+            y + 24.0 * s,
+            16.0 * s,
+            text::CAPTION,
+            nc,
+            col - 4.0 * s,
+        );
+        ctx.text(
+            time,
+            cx,
+            y + 40.0 * s,
+            18.0 * s,
+            text::BODY,
+            tc,
+            col - 4.0 * s,
+        );
+    }
 }
 
 /// Music: cover, title/artist, lyrics, gradient seek bar, transport.

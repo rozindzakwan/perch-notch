@@ -44,6 +44,8 @@ pub enum Feature {
     NotificationMirror,
     /// Place name on the Today tab (OS location + network lookup, opt-in).
     Location,
+    /// Prayer (sholat) times on the Today tab, from the location's position.
+    Prayer,
 }
 
 impl Feature {
@@ -65,6 +67,7 @@ impl Feature {
         Feature::Mail,
         Feature::NotificationMirror,
         Feature::Location,
+        Feature::Prayer,
     ];
 
     /// Label for the tray menu and the settings window.
@@ -86,6 +89,7 @@ impl Feature {
             Feature::Mail => "Mail (read-only)",
             Feature::NotificationMirror => "Notifications from other apps",
             Feature::Location => "Location (Today tab)",
+            Feature::Prayer => "Prayer times (needs Location)",
         }
     }
 
@@ -118,7 +122,7 @@ impl Feature {
             Feature::Mail => cfg!(feature = "mail"),
             // Windows: UserNotificationListener. Linux: a D-Bus monitor.
             Feature::NotificationMirror => cfg!(any(windows, target_os = "linux")),
-            Feature::Location => cfg!(feature = "location"),
+            Feature::Location | Feature::Prayer => cfg!(feature = "location"),
             // The mixer needs no extra crates on either OS.
             Feature::VolumeMixer => true,
         }
@@ -144,6 +148,7 @@ impl Feature {
             Feature::Mail => f.mail,
             Feature::NotificationMirror => f.notification_mirror,
             Feature::Location => f.location,
+            Feature::Prayer => f.prayer,
         }
     }
 }
@@ -174,6 +179,10 @@ impl ActiveFeatures {
         // Lyrics without media is meaningless: there is no track to sync to.
         if active.contains(&Feature::Lyrics) && !active.contains(&Feature::Media) {
             active.retain(|f| *f != Feature::Lyrics);
+        }
+        // Prayer times need the position the location feature finds.
+        if active.contains(&Feature::Prayer) && !active.contains(&Feature::Location) {
+            active.retain(|f| *f != Feature::Prayer);
         }
         Self { active, missing }
     }

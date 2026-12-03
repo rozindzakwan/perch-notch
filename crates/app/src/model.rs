@@ -200,6 +200,10 @@ pub struct Model {
     location_failed: bool,
     /// When to look the place up next (only while the feature is on).
     location_due: Option<Instant>,
+    /// Rounded position from the last lookup, for prayer times. Memory only.
+    position: Option<(f64, f64)>,
+    /// The prayer to alert for next: (index into `prayer::NAMES`, unix time).
+    prayer_next: Option<(usize, i64)>,
     cover: Option<(Arc<Vec<u8>>, u32)>,
     accent: Option<([u8; 3], [u8; 3])>,
     lyrics: Option<(String, Lyrics)>,
@@ -255,6 +259,8 @@ impl Model {
             location_failed: false,
             // Looked up right away when on.
             location_due: locate_now.then_some(now.instant),
+            position: None,
+            prayer_next: None,
             cover: None,
             accent: None,
             lyrics: None,
@@ -592,9 +598,13 @@ impl Model {
             self.location = None;
             self.location_failed = false;
             self.location_due = None;
+            self.position = None;
         } else if self.location_due.is_none() {
             // Just turned on: look it up on the next tick.
             self.location_due = Some(self.last_tick);
+        }
+        if !self.is_active(Feature::Prayer) {
+            self.prayer_next = None;
         }
         let tabs = self.tabs();
         if !self.tab.is_some_and(|t| tabs.contains(&t)) {
@@ -716,6 +726,7 @@ impl Model {
             self.location_due = Some(now.instant + LOCATION_EVERY);
             fx.push(Effect::Locate);
         }
+        fx.extend(self.prayer_tick(now));
 
         if self.is_active(Feature::Pomodoro) && self.pomodoro.state() == TimerState::Running {
             for ev in self.pomodoro.tick(dt) {
@@ -834,6 +845,11 @@ impl Model {
         if let Some(due) = self.location_due {
             ds.push(Some(due.saturating_duration_since(now.instant)));
         }
+        if let Some((_, at)) = self.prayer_next {
+            ds.push(Some(Duration::from_secs(
+                at.saturating_sub(now.unix as i64).max(0) as u64,
+            )));
+        }
         if let Some((_, at)) = &self.message {
             ds.push(Some(
                 MESSAGE_TTL.saturating_sub(now.instant.saturating_duration_since(*at)),
@@ -896,7 +912,92 @@ impl Model {
 
     /// The local offset from UTC (seconds), for the clock and dates.
     pub fn set_utc_offset(&mut self, offset: i32) {
+        if self.utc_offset != offset {
+            self.prayer_next = None;
+        }
         self.utc_offset = offset;
+    }
+
+    /// The rounded position the last location lookup found (prayer times).
+    pub fn set_position(&mut self, at: (f64, f64)) {
+        if !self.is_active(Feature::Location) || self.position == Some(at) {
+            return;
+        }
+        self.position = Some(at);
+        self.prayer_next = None;
+    }
+
+    /// Alert when a prayer time arrives, then aim at the next one. A missed
+    /// time (asleep, just moved) is skipped rather than alerted late.
+    fn prayer_tick(&mut self, now: Now) -> Vec<Effect> {
+        let (true, Some((lat, lon))) = (self.is_active(Feature::Prayer), self.position) else {
+            return Vec::new();
+        };
+        let unix = now.unix as i64;
+        let mut fx = Vec::new();
+        match self.prayer_next {
+            Some((i, at)) if at <= unix => {
+                if unix - at < 300 {
+                    let name = perch_core::prayer::NAMES[i];
+                    fx.extend(self.alert(
+                        perch_core::view::BannerView {
+                            leading: RowLeading::None,
+                            title: format!("Waktu {name}"),
+                            body: format!("It is time for {name}."),
+                            tab: Some(Tab::Today),
+                            app: None,
+                            launch: None,
+                        },
+                        now,
+                    ));
+                }
+                self.prayer_next = perch_core::prayer::next_after(lat, lon, unix, self.utc_offset);
+            }
+            Some(_) => {}
+            None => {
+                self.prayer_next = perch_core::prayer::next_after(lat, lon, unix, self.utc_offset);
+                fx.push(Effect::Redraw);
+            }
+        }
+        fx
+    }
+
+    fn prayer_view(&self, now: Now) -> perch_core::view::PrayerView {
+        use perch_core::prayer::{hhmm, times, NAMES};
+        let Some((lat, lon)) = self.position else {
+            return perch_core::view::PrayerView {
+                next: "Prayer times appear once the location is found".into(),
+                ..Default::default()
+            };
+        };
+        let unix = now.unix as i64;
+        let days = (unix + i64::from(self.utc_offset)).div_euclid(86_400);
+        let day: Vec<(String, String)> = NAMES
+            .iter()
+            .zip(times(lat, lon, days, self.utc_offset))
+            .map(|(n, m)| (n.to_string(), m.map_or_else(|| "--:--".into(), hhmm)))
+            .collect();
+        let next = perch_core::prayer::next_after(lat, lon, unix, self.utc_offset);
+        let midnight = days * 86_400 - i64::from(self.utc_offset);
+        let (next, next_index) = match next {
+            Some((i, at)) => {
+                let mins = (at - unix + 59) / 60;
+                let left = if mins >= 60 {
+                    format!("{} h {:02} min", mins / 60, mins % 60)
+                } else {
+                    format!("{mins} min")
+                };
+                // Tomorrow's Subuh is not highlighted in today's row.
+                let today = at < midnight + 86_400;
+                (format!("{} in {left}", NAMES[i]), today.then_some(i))
+            }
+            None => ("No prayer times at this latitude today".into(), None),
+        };
+        perch_core::view::PrayerView {
+            next,
+            day,
+            next_index,
+        }
     }
 
     /// The place name the Today tab shows (from the location feature).
@@ -1505,6 +1606,7 @@ impl Model {
         let rows = |n: usize, h: f32| (n.max(1) as f32 * h) as u32;
         let body: u32 = match self.tab {
             None => 60,
+            Some(Tab::Today) if self.is_active(Feature::Prayer) => 184,
             Some(Tab::Today) => 124,
             Some(Tab::Media) => 168,
             Some(Tab::Tasks) => 80 + rows(self.todos.len() + 1, ROW1),
@@ -1552,6 +1654,9 @@ impl Model {
                             (None, false) => "Finding where you are\u{2026}".into(),
                         }
                     }),
+                    prayer: self
+                        .is_active(Feature::Prayer)
+                        .then(|| self.prayer_view(now)),
                 })
             }
             Some(Tab::Media) => Body::Media(self.media_view(now)),

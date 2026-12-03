@@ -123,7 +123,8 @@ pub fn settings_spec(cfg: &Config, monitors: &[Monitor], mail: &MailBoard) -> Fo
          \"uses network\": lyrics are fetched from lrclib.net, dictation downloads its \
          speech model once, mail connects to the mail servers you add (read-only; \
          passwords stay in the system keychain), and location sends your position, \
-         rounded to about 100 m, to OpenStreetMap once an hour to name the place."
+         rounded to about 100 m, to OpenStreetMap once an hour to name the place. Prayer times are computed \
+         on this machine from that position (Kemenag RI method)."
             .into(),
     ));
     if Feature::Mail.enabled_in(cfg) && Feature::Mail.compiled_in() {
@@ -280,11 +281,16 @@ pub fn set_feature(cfg: &mut Config, f: Feature, on: bool) {
         Feature::Mail => &mut flags.mail,
         Feature::NotificationMirror => &mut flags.notification_mirror,
         Feature::Location => &mut flags.location,
+        Feature::Prayer => &mut flags.prayer,
     };
     *slot = on;
     // Lyrics need something to sync to.
     if f == Feature::Lyrics && on {
         flags.media = true;
+    }
+    // Prayer times need a position.
+    if f == Feature::Prayer && on {
+        flags.location = true;
     }
 }
 

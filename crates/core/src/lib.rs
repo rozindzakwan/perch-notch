@@ -22,6 +22,7 @@ pub mod notch;
 pub mod palette;
 pub mod platform;
 pub mod pomodoro;
+pub mod prayer;
 pub mod reminders;
 pub mod shelf;
 pub mod todo;

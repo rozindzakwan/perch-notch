@@ -225,6 +225,19 @@ pub struct TodayView {
     pub date: String,
     /// Place name, when the location feature knows it.
     pub location: Option<String>,
+    /// Prayer times, when the prayer feature is on.
+    pub prayer: Option<PrayerView>,
+}
+
+/// The day's prayer times on the Today tab.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PrayerView {
+    /// "Ashar in 1 h 20 min", or why there are no times yet.
+    pub next: String,
+    /// (name, "HH:MM") for the five prayers; empty until a position is known.
+    pub day: Vec<(String, String)>,
+    /// Which of `day` comes next (highlighted).
+    pub next_index: Option<usize>,
 }
 
 /// Media tab contents.

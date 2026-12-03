@@ -153,6 +153,9 @@ pub struct FeatureFlags {
     /// Where you are, for the Today tab: the OS location service, then the
     /// place name from OpenStreetMap Nominatim (network, opt-in).
     pub location: bool,
+    /// Prayer (sholat) times on the Today tab, with an alert at each one.
+    /// Computed locally from the position the location feature finds.
+    pub prayer: bool,
 }
 
 impl Default for FeatureFlags {
@@ -174,6 +177,7 @@ impl Default for FeatureFlags {
             mail: false,
             notification_mirror: false,
             location: false,
+            prayer: false,
         }
     }
 }
